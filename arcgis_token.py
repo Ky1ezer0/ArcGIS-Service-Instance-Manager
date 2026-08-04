@@ -8,7 +8,8 @@ from urllib.request import Request, urlopen
 
 
 DEFAULT_EXPIRATION = 60
-REQUEST_TIMEOUT_SECONDS = 30
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 300
+REQUEST_TIMEOUT_SECONDS = DEFAULT_REQUEST_TIMEOUT_SECONDS
 ENVIRONMENTS = ("DEV", "UAT", "PROD")
 ENV_FILE = Path(__file__).with_name(".env")
 
@@ -40,12 +41,26 @@ def set_request_timeout(seconds):
     REQUEST_TIMEOUT_SECONDS = seconds
 
 
+def get_request_timeout(path=ENV_FILE):
+    value = load_env(path).get("ARCGIS_REQUEST_TIMEOUT_SECONDS")
+    if not value:
+        return DEFAULT_REQUEST_TIMEOUT_SECONDS
+    try:
+        timeout = int(value)
+    except ValueError as error:
+        raise ValueError("ARCGIS_REQUEST_TIMEOUT_SECONDS must be a positive integer.") from error
+    if timeout <= 0:
+        raise ValueError("ARCGIS_REQUEST_TIMEOUT_SECONDS must be a positive integer.")
+    return timeout
+
+
 def get_config_summary(path=ENV_FILE):
     settings = load_env(path)
     return {
         "username_configured": bool(settings.get("ARCGIS_USERNAME")),
         "password_configured": bool(settings.get("ARCGIS_PASSWORD")),
         "referer": settings.get("ARCGIS_REFERER") or "default per environment",
+        "request_timeout_seconds": get_request_timeout(path),
         "environments": {
             environment: settings.get(f"ARCGIS_{environment}_BASE_URL") or "not configured"
             for environment in ENVIRONMENTS
@@ -75,6 +90,15 @@ def configure(environments=ENVIRONMENTS, path=ENV_FILE):
     password = getpass.getpass("ArcGIS password [press Enter to keep current]: ")
     if password:
         settings["ARCGIS_PASSWORD"] = password
+    current_timeout = settings.get("ARCGIS_REQUEST_TIMEOUT_SECONDS", str(DEFAULT_REQUEST_TIMEOUT_SECONDS))
+    timeout = input(f"ArcGIS request timeout in seconds [{current_timeout}]: ").strip() or current_timeout
+    try:
+        timeout_value = int(timeout)
+    except ValueError as error:
+        raise ValueError("ArcGIS request timeout must be a positive integer.") from error
+    if timeout_value <= 0:
+        raise ValueError("ArcGIS request timeout must be a positive integer.")
+    settings["ARCGIS_REQUEST_TIMEOUT_SECONDS"] = str(timeout_value)
     save_env(settings, path)
     return get_config_summary(path)
 
@@ -210,7 +234,7 @@ def parse_args():
     parser.add_argument("--expiration", type=int, default=DEFAULT_EXPIRATION)
     parser.add_argument("--env", choices=("DEV", "UAT", "PROD"), default="DEV")
     parser.add_argument("--mode", choices=("portal", "server"), default="portal")
-    parser.add_argument("--timeout", type=int, default=REQUEST_TIMEOUT_SECONDS)
+    parser.add_argument("--timeout", type=int, default=get_request_timeout())
     parser.add_argument("--configure", action="store_true", help="Configure the selected environment and credentials.")
     parser.add_argument("--show-config", action="store_true", help="Show configured URLs without printing credentials.")
     return parser.parse_args()

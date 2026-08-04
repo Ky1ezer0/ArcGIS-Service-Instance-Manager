@@ -20,7 +20,9 @@ https://host/arcgis/admin
 https://host/portal/sharing/rest
 ```
 
-The values are stored in `.env` beside the scripts, so later runs do not prompt again. `.env` is ignored by Git. It contains your password in plaintext; restrict its file permissions and do not share it. `--show-config` displays only configured URLs and whether credentials exist; it never prints the username or password. You can also create `.env` from `.env.example` before the first run.
+The values are stored in `.env` beside the scripts, so later runs do not prompt again. `.env` is ignored by Git. It contains your password in plaintext; restrict its file permissions and do not share it. `--show-config` displays only configured URLs, the request timeout, and whether credentials exist; it never prints the username or password. You can also create `.env` from `.env.example` before the first run.
+
+Network requests default to 300 seconds. Set `ARCGIS_REQUEST_TIMEOUT_SECONDS` in `.env` to change the saved default. The global `--timeout` option overrides it for one command.
 
 ## Commands
 
@@ -32,7 +34,7 @@ python arcgis_instance.py compare prod prod
 python arcgis_instance.py update prod uat --dry-run
 python arcgis_instance.py update prod uat --dry-run --plan-output prod-update-plan.json
 python arcgis_instance.py update prod uat --allow-prod
-python arcgis_instance.py --timeout 60 get uat all
+python arcgis_instance.py --timeout 600 update prod uat --allow-prod
 ```
 
 `compare uat prod` uses local `UAT.csv` and `PROD.csv` and does not require credentials. `compare prod prod` fetches the live PROD configuration and therefore needs the PROD base URL and credentials.

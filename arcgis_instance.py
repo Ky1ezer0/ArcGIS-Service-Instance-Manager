@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import arcgis_token
-from arcgis_token import ArcGISTokenClient, REQUEST_TIMEOUT_SECONDS, configure, get_config_summary
+from arcgis_token import ArcGISTokenClient, REQUEST_TIMEOUT_SECONDS, configure, get_config_summary, get_request_timeout
 
 
 CSV_FIELDS = [
@@ -919,7 +919,12 @@ def build_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--show-config", action="store_true", help="Show configured URLs without printing credentials.")
-    parser.add_argument("--timeout", type=int, default=REQUEST_TIMEOUT_SECONDS, help="Network timeout in seconds.")
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=get_request_timeout(),
+        help="Network timeout in seconds (default: .env value or 300).",
+    )
     subparsers = parser.add_subparsers(dest="command")
 
     config_parser = subparsers.add_parser("config", help="Configure environment URLs and credentials.")
