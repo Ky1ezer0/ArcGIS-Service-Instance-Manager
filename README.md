@@ -39,6 +39,8 @@ python arcgis_instance.py --timeout 600 update prod uat --allow-prod
 
 `compare uat prod` uses local `UAT.csv` and `PROD.csv` and does not require credentials. `compare prod prod` fetches the live PROD configuration and therefore needs the PROD base URL and credentials.
 
+The `get` CSV also includes Portal item metadata for each federated service: `item_id`, `item_type`, `item_owner`, `access_level`, and `shared_groups`. Group titles are separated with `; `, and `None` means the item is not shared to a group. `folder_name` is the ArcGIS Server service folder; root services use `ROOT`. If a service has no Portal item ID or its Portal metadata cannot be read, the command logs a warning and leaves the unavailable fields blank.
+
 `update TARGET SOURCE` applies values from `SOURCE.csv` to the live target environment. Run it with `--dry-run` first. `--plan-output` writes the planned changes as CSV or JSON for review. Without `--yes`, the command requires typing `UPDATE <TARGET>` before making changes. A non-dry-run PROD update also requires `--allow-prod`.
 
 For spreadsheet input, `Proposed Is Shared Instance` accepts `Y` for shared instances, `N` for dedicated instances, or `N/A` to preserve the live provider while still updating min/max instances. Any other non-empty value is rejected to prevent accidental updates.

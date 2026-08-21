@@ -16,7 +16,12 @@ from arcgis_token import ArcGISTokenClient, REQUEST_TIMEOUT_SECONDS, configure, 
 
 CSV_FIELDS = [
     "service_name",
+    "item_id",
+    "item_type",
+    "item_owner",
     "folder_name",
+    "access_level",
+    "shared_groups",
     "type",
     "minInstancesPerNode",
     "maxInstancesPerNode",
@@ -265,6 +270,7 @@ def query_service_instances(service_url, token):
     service_data = request_json(service_url, params={"f": "json", "token": token})
     provider = service_data.get("provider")
     return {
+        "item_id": get_portal_item_id(service_data),
         "minInstancesPerNode": service_data.get("minInstancesPerNode"),
         "maxInstancesPerNode": service_data.get("maxInstancesPerNode"),
         "provider": provider,
@@ -272,6 +278,62 @@ def query_service_instances(service_url, token):
         "isCached": service_data.get("properties", {}).get("isCached"),
         "serviceRuntime": get_service_runtime(service_url, token, service_data),
         "type": service_data.get("type"),
+    }
+
+
+def get_portal_item_id(service_data):
+    """Return the Portal service item ID exposed by a federated service."""
+    direct_candidates = (
+        service_data.get("serviceItemId"),
+        service_data.get("itemId"),
+        service_data.get("itemID"),
+    )
+    for item_id in direct_candidates:
+        if item_id:
+            return item_id
+
+    portal_properties = service_data.get("portalProperties") or {}
+    portal_items = portal_properties.get("portalItems") or []
+    for portal_item in portal_items:
+        if not isinstance(portal_item, dict):
+            continue
+        item_id = portal_item.get("itemID") or portal_item.get("itemId") or portal_item.get("id")
+        if item_id:
+            return item_id
+
+    return None
+
+
+def query_portal_item_metadata(sharing_url, item_id, token):
+    if not item_id:
+        return {}
+
+    item_url = f"{sharing_url.rstrip('/')}/content/items/{item_id}"
+    item_data = request_json(item_url, params={"f": "json", "token": token})
+    shared_groups = None
+    try:
+        groups_data = request_json(f"{item_url}/groups", params={"f": "json", "token": token})
+        group_names = []
+        group_lists = [groups_data.get("groups", [])]
+        group_lists.extend(groups_data.get(group_type, []) for group_type in ("admin", "member", "other"))
+        for groups in group_lists:
+            for group in groups or []:
+                if isinstance(group, dict):
+                    group_name = group.get("title") or group.get("id")
+                else:
+                    group_name = str(group)
+                if group_name and group_name not in group_names:
+                    group_names.append(group_name)
+        shared_groups = "; ".join(group_names) if group_names else "None"
+    except Exception as error:
+        logging.warning(f"Failed to query sharing groups for Portal item {item_id}: {error}")
+
+    return {
+        "item_id": item_data.get("id") or item_id,
+        "item_type": item_data.get("type"),
+        "item_owner": item_data.get("owner"),
+        "access_level": item_data.get("access"),
+        "shared_groups": shared_groups,
     }
 
 
@@ -379,7 +441,12 @@ def write_rows(csv_path, rows):
 def create_output_row(service_id, folder_name, instance_data, report_max):
     return {
         "service_name": service_id,
+        "item_id": instance_data.get("item_id"),
+        "item_type": instance_data.get("item_type"),
+        "item_owner": instance_data.get("item_owner"),
         "folder_name": folder_name,
+        "access_level": instance_data.get("access_level"),
+        "shared_groups": instance_data.get("shared_groups"),
         "type": instance_data.get("type"),
         "minInstancesPerNode": instance_data.get("minInstancesPerNode"),
         "maxInstancesPerNode": instance_data.get("maxInstancesPerNode"),
@@ -395,8 +462,35 @@ def should_include_service(service_id, checklist):
     return checklist is None or service_id in checklist
 
 
+def add_portal_item_metadata(instance_data, sharing_url, token, service_id):
+    item_id = instance_data.get("item_id")
+    if not item_id:
+        logging.warning(f"No Portal item ID found for {service_id}.")
+        return instance_data
+
+    try:
+        instance_data.update(query_portal_item_metadata(sharing_url, item_id, token))
+    except Exception as error:
+        logging.warning(f"Failed to query Portal item metadata for {service_id} ({item_id}): {error}")
+    return instance_data
+
+
 def collect_service_rows(environment, token_mode, checklist=None):
-    _, services_url, token = get_environment_context(environment, token_mode=token_mode)
+    environment = normalize_env(environment)
+    token_client = get_token_client(environment)
+    admin_url = token_client.get_admin_url(environment)
+    services_url = f"{admin_url.rstrip('/')}/services"
+    sharing_url = token_client.get_sharing_url(environment)
+    logging.info(f"Acquiring {environment} {token_mode} token...")
+    token = token_client.get_token(environment, mode=token_mode)
+    logging.info("Token acquired successfully.")
+    portal_token = token
+    if token_mode != "portal":
+        try:
+            portal_token = token_client.get_token(environment, mode="portal")
+        except Exception as error:
+            portal_token = None
+            logging.warning(f"Failed to acquire {environment} Portal token for item metadata: {error}")
     services_data = get_services_root(services_url, token)
     services = services_data.get("services", [])
     folders = services_data.get("folders", [])
@@ -414,6 +508,8 @@ def collect_service_rows(environment, token_mode, checklist=None):
         service_url = f"{services_url}/{service_name}.{service_type}"
         try:
             instance_data = query_service_instances(service_url, token)
+            if portal_token:
+                add_portal_item_metadata(instance_data, sharing_url, portal_token, service_id)
             rows.append(create_output_row(service_id, "ROOT", instance_data, None))
         except Exception as e:
             logging.error(f"Failed to query {service_id}: {e}")
@@ -450,6 +546,8 @@ def collect_service_rows(environment, token_mode, checklist=None):
             service_url = f"{services_url}/{folder}/{service_name}.{service_type}"
             try:
                 instance_data = query_service_instances(service_url, token)
+                if portal_token:
+                    add_portal_item_metadata(instance_data, sharing_url, portal_token, service_id)
                 rows.append(create_output_row(service_id, folder, instance_data, folder_report.get(service_name)))
             except Exception as e:
                 logging.error(f"Failed to query {service_id}: {e}")
