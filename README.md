@@ -1,6 +1,7 @@
-# ArcGIS Service Instance Manager
+# ArcGIS Service Instance Manager and Portal User Exporter
 
 Command-line tool for exporting, comparing, and applying ArcGIS Server service instance settings.
+It also includes `arcgis_user.py` for exporting the ArcGIS Portal organization user list.
 
 ## Setup
 
@@ -35,7 +36,18 @@ python arcgis_instance.py update prod uat --dry-run
 python arcgis_instance.py update prod uat --dry-run --plan-output prod-update-plan.json
 python arcgis_instance.py update prod uat --allow-prod
 python arcgis_instance.py --timeout 600 update prod uat --allow-prod
+python arcgis_user.py get uat
+python arcgis_user.py get prod --output PROD-users.csv
 ```
+
+`arcgis_user.py get ENV` writes `USER_{ENV}.csv` by default. The CSV contains
+`username`, `full_name`, `user_type`, `role`, and `groups`; `user_type` and `role`
+are resolved from the Portal's user-license and member-role resources, including
+custom values. If Portal does not return a matching label, the raw user value is kept.
+Group names are separated with `; ` and `None` means the user has no returned group
+memberships. The command uses a Portal token and requires an account permitted to
+list organization users. Its network timeout defaults to 600 seconds and can be
+overridden with the global `--timeout` option before `get`.
 
 `compare uat prod` uses local `UAT.csv` and `PROD.csv` and does not require credentials. `compare prod prod` fetches the live PROD configuration and therefore needs the PROD base URL and credentials.
 
