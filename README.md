@@ -47,7 +47,14 @@ Default output files are `DEV.csv`, `UAT.csv`, and `PROD.csv`.
 | `checklist` | Export only services listed in the checklist file |
 
 The export includes instance settings and Portal item metadata such as owner,
-access level, and shared groups.
+access level, and shared groups. Recycling settings are exported as
+`recycleStartTime` (the configured starting time) and `recycleInterval` (the
+Server-reported recycle interval, in minutes).
+
+The exported `service_name` omits the final ArcGIS service-type suffix. For
+example, `AGIS/HML_ASSET.MapServer` is written as `AGIS/HML_ASSET`; the `type`
+column retains `MapServer` so compare and update commands can reconstruct the
+full service identifier.
 
 ### Compare
 

@@ -17,7 +17,6 @@ from arcgis_token import ArcGISTokenClient, REQUEST_TIMEOUT_SECONDS, configure, 
 CSV_FIELDS = [
     "service_name",
     "item_id",
-    "item_type",
     "item_owner",
     "folder_name",
     "access_level",
@@ -25,11 +24,13 @@ CSV_FIELDS = [
     "type",
     "minInstancesPerNode",
     "maxInstancesPerNode",
+    "reportInstanceMax",
+    "recycleStartTime",
+    "recycleInterval",
     "provider",
     "instanceType",
     "isCached",
     "serviceRuntime",
-    "reportInstanceMax",
 ]
 ENVIRONMENTS = ("DEV", "UAT", "PROD")
 ENVIRONMENT_CHOICES = ("dev", "uat", "prod", "DEV", "UAT", "PROD")
@@ -114,6 +115,10 @@ def build_service_id(service_name, service_type, folder_name=None):
     return f"{service_name}.{service_type}"
 
 
+def remove_service_type_suffix(service_id):
+    return service_id.rsplit(".", 1)[0] if "." in service_id else service_id
+
+
 def parse_int(value, field_name, service_name):
     try:
         return int(value)
@@ -159,6 +164,12 @@ def normalize_csv_service_name(row):
     service_type = get_csv_value(row, "type")
     if not service_type:
         return service_name
+
+    # Exported names may include their folder path while omitting only the
+    # final service-type suffix (for example, AGIS/HML_ASSET). In that form,
+    # the path is already complete and must not be prefixed again.
+    if "/" in service_name:
+        return f"{service_name}.{service_type}"
 
     folder_name = get_csv_value(row, "folder_name")
     if folder_name == "ROOT":
@@ -273,6 +284,8 @@ def query_service_instances(service_url, token):
         "item_id": get_portal_item_id(service_data),
         "minInstancesPerNode": service_data.get("minInstancesPerNode"),
         "maxInstancesPerNode": service_data.get("maxInstancesPerNode"),
+        "recycleStartTime": service_data.get("recycleStartTime"),
+        "recycleInterval": service_data.get("recycleInterval"),
         "provider": provider,
         "instanceType": get_instance_type(provider),
         "isCached": service_data.get("properties", {}).get("isCached"),
@@ -330,7 +343,6 @@ def query_portal_item_metadata(sharing_url, item_id, token):
 
     return {
         "item_id": item_data.get("id") or item_id,
-        "item_type": item_data.get("type"),
         "item_owner": item_data.get("owner"),
         "access_level": item_data.get("access"),
         "shared_groups": shared_groups,
@@ -440,9 +452,8 @@ def write_rows(csv_path, rows):
 
 def create_output_row(service_id, folder_name, instance_data, report_max):
     return {
-        "service_name": service_id,
+        "service_name": remove_service_type_suffix(service_id),
         "item_id": instance_data.get("item_id"),
-        "item_type": instance_data.get("item_type"),
         "item_owner": instance_data.get("item_owner"),
         "folder_name": folder_name,
         "access_level": instance_data.get("access_level"),
@@ -450,11 +461,13 @@ def create_output_row(service_id, folder_name, instance_data, report_max):
         "type": instance_data.get("type"),
         "minInstancesPerNode": instance_data.get("minInstancesPerNode"),
         "maxInstancesPerNode": instance_data.get("maxInstancesPerNode"),
+        "reportInstanceMax": report_max,
+        "recycleStartTime": instance_data.get("recycleStartTime"),
+        "recycleInterval": instance_data.get("recycleInterval"),
         "provider": instance_data.get("provider"),
         "instanceType": instance_data.get("instanceType"),
         "isCached": instance_data.get("isCached"),
         "serviceRuntime": instance_data.get("serviceRuntime"),
-        "reportInstanceMax": report_max,
     }
 
 
